@@ -658,6 +658,21 @@ small,
   font-size: 20px;
   margin-top: 4px;
 }
+.set-filter {
+  --set-gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--set-gap);
+}
+.set-filter .button {
+  flex: 1 0 calc((100% - 2 * var(--set-gap)) / 3);
+  min-width: 0;
+  min-height: 44px;
+}
+.set-filter .button[aria-pressed='true'] {
+  background: #f5ebc9;
+  color: var(--accent);
+}
 .chart {
   width: 100%;
   display: block;

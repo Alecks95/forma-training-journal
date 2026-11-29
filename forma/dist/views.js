@@ -486,20 +486,18 @@ function exercises(s, c) {
   );
   const point = points[selected];
   const setSelector = point
-    ? '<label class="field space-top"><span>Set</span><select id="graph-set">' +
+    ? '<div class="set-filter space-top" role="group" aria-label="Set number">' +
       setNumbers
-        .map(
-          (n) =>
-            '<option value="' +
-            n +
-            '"' +
-            (setNumber === n ? ' selected' : '') +
-            '>Set ' +
-            n +
-            '</option>',
+        .map((n) =>
+          btn(
+            'graph-set',
+            'Set ' + n,
+            'button',
+            'value="' + n + '" aria-pressed="' + (n === setNumber) + '"',
+          ),
         )
         .join('') +
-      '</select></label>'
+      '</div>'
     : '';
   const options = [...library.values()]
     .map(

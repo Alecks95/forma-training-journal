@@ -345,6 +345,15 @@ async function actions(action, b) {
     case 'exercise-edit':
       forms.exercise(id);
       return;
+    case 'graph-set':
+      if (b.getAttribute('aria-pressed') === 'true') return;
+      ctx.graphSet = Number(b.value);
+      ctx.graphPoint = null;
+      draw();
+      main
+        .querySelector('[data-do="graph-set"][aria-pressed="true"]')
+        .focus({ preventScroll: true });
+      return;
     case 'exercise-view':
       ctx.exercise = id;
       ctx.graphSet = null;
@@ -476,13 +485,6 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('change', async (e) => {
   const el = e.target;
-  if (el.id === 'graph-set') {
-    ctx.graphSet = Number(el.value);
-    ctx.graphPoint = null;
-    draw();
-    document.getElementById('graph-set')?.focus({ preventScroll: true });
-    return;
-  }
   if (el.id === 'food-day') {
     if (el.value && el.validity.valid) {
       ctx.foodDay = el.value;
