@@ -158,7 +158,7 @@ export function progression(sessions, exerciseId) {
         if (set.done)
           sets.push({
             day: session.day,
-            workout: session.name,
+            time: session.started,
             setNumber: index + 1,
             kg: set.kg,
             reps: set.reps,

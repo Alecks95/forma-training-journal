@@ -471,33 +471,31 @@ function exercises(s, c) {
       }
     }
   }
-  const current = library.get(c.exercise) || library.values().next().value,
-    points = current ? progression(s.sessions, current.id) : [];
-  const selected = Math.min(c.graphSet ?? points.length - 1, points.length - 1);
+  const current = library.get(c.exercise) || library.values().next().value;
+  const history = current ? progression(s.sessions, current.id) : [];
+  const setNumbers = [...new Set(history.map((p) => p.setNumber))].sort(
+    (a, b) => a - b,
+  );
+  const setNumber = setNumbers.includes(c.graphSet)
+    ? c.graphSet
+    : setNumbers[0];
+  const points = history.filter((p) => p.setNumber === setNumber);
+  const selected = Math.min(
+    c.graphPoint ?? points.length - 1,
+    points.length - 1,
+  );
   const point = points[selected];
-  const inspector = point
-    ? '<label class="field space-top"><span>Inspect set</span><select id="graph-set">' +
-      points
+  const setSelector = point
+    ? '<label class="field space-top"><span>Set</span><select id="graph-set">' +
+      setNumbers
         .map(
-          (p, i) =>
+          (n) =>
             '<option value="' +
-            i +
-            '" ' +
-            (selected === i ? 'selected' : '') +
-            '>' +
-            (i + 1) +
-            ' of ' +
-            points.length +
-            ' · ' +
-            dateText(p.day, {
-              month: 'short',
-              day: 'numeric',
-              year: 'numeric',
-            }) +
-            ' · ' +
-            esc(p.workout) +
-            ' · Set ' +
-            p.setNumber +
+            n +
+            '"' +
+            (setNumber === n ? ' selected' : '') +
+            '>Set ' +
+            n +
             '</option>',
         )
         .join('') +
@@ -521,11 +519,11 @@ function exercises(s, c) {
       ? '<label class="field"><span>Exercise progression</span><select id="exercise-select" class="select">' +
         options +
         '</select></label>' +
-        inspector +
+        setSelector +
         '<div class="grid2 space-top">' +
         [
-          ['kg', 'Weight per set', s.unit],
-          ['reps', 'Reps per set', 'reps'],
+          ['kg', 'Weight', s.unit],
+          ['reps', 'Reps', 'reps'],
         ]
           .map(
             ([k, title, unit]) =>
@@ -549,7 +547,7 @@ function exercises(s, c) {
                   value: k === 'kg' ? displayWeight(p.kg, s.unit) : p.reps,
                 })),
                 unit,
-                { selectedSet: selected },
+                { selectedPoint: selected },
               ) +
               '</section>',
           )

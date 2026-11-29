@@ -684,7 +684,7 @@ small,
 .chart circle {
   fill: var(--accent);
 }
-.chart:has([data-chart-set]) {
+.chart:has([data-chart-point]) {
   cursor: pointer;
 }
 .chart .selected-guide {

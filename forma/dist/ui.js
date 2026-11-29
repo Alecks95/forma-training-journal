@@ -118,7 +118,11 @@ export function field(label, key, value, props = {}) {
     '></label>'
   );
 }
-export function plot(points, unit, { short = false, selectedSet = null } = {}) {
+export function plot(
+  points,
+  unit,
+  { short = false, selectedPoint = null } = {},
+) {
   if (!points.length)
     return (
       '<div class="empty-chart ' +
@@ -127,9 +131,9 @@ export function plot(points, unit, { short = false, selectedSet = null } = {}) {
       icon('exercises', 29) +
       '</span><small>Awaiting first entry</small></div>'
     );
-  const bySet = selectedSet !== null;
-  const width = bySet ? 360 : 520,
-    height = short ? 105 : bySet ? 150 : 190,
+  const interactive = selectedPoint !== null;
+  const width = interactive ? 360 : 520,
+    height = short ? 105 : interactive ? 150 : 190,
     left = 47,
     right = 16,
     top = 16,
@@ -139,23 +143,28 @@ export function plot(points, unit, { short = false, selectedSet = null } = {}) {
     hi = values.reduce((a, b) => Math.max(a, b));
   const spread = hi - lo || Math.max(Math.abs(hi) * 0.05, 1),
     step = unit === 'reps' ? Math.max(1, Math.ceil(spread / 2)) : spread / 2,
-    min = bySet
+    min = interactive
       ? Math.max(0, Math.floor(lo / step) * step)
       : Math.max(0, lo - spread * 0.18),
-    max = bySet
+    max = interactive
       ? Math.max(min + 2 * step, Math.ceil(hi / step) * step)
       : hi + spread * 0.18;
-  const times = points.map((p, i) =>
-      bySet ? i : new Date(p.day + 'T12:00:00').getTime(),
-    ),
-    end = times.at(-1) - times[0];
+  const times = points.map(
+    (p) => p.time ?? new Date(p.day + 'T12:00:00').getTime(),
+  );
+  // Repeated exercises within one workout have the same start time. Keep each point tappable.
+  const positions = times.some((t, i) => i > 0 && t <= times[i - 1])
+    ? times.map((_, i) => i)
+    : times;
+  const end = positions.at(-1) - positions[0];
   const x = (i) =>
-    left + (end ? (times[i] - times[0]) / end : 0.5) * (width - left - right);
+    left +
+    (end ? (positions[i] - positions[0]) / end : 0.5) * (width - left - right);
   const y = (v) => top + ((max - v) / (max - min)) * (height - top - bottom);
   const line = points
     .map((p, i) => x(i).toFixed(2) + ',' + y(p.value).toFixed(2))
     .join(' ');
-  const ticks = bySet
+  const ticks = interactive
     ? Array.from(
         { length: Math.round((max - min) / step) + 1 },
         (_, i) => min + i * step,
@@ -181,26 +190,26 @@ export function plot(points, unit, { short = false, selectedSet = null } = {}) {
         '</text>',
     )
     .join('');
-  const axisLabel = (i) => (bySet ? 'Set ' + (i + 1) : dateText(points[i].day));
-  const selection = bySet
+  const singleDay = points[0].day === points.at(-1).day;
+  const selection = interactive
     ? '<line class="selected-guide" x1="' +
-      x(selectedSet) +
+      x(selectedPoint) +
       '" x2="' +
-      x(selectedSet) +
+      x(selectedPoint) +
       '" y1="' +
       top +
       '" y2="' +
       (height - bottom) +
       '"/>'
     : '';
-  const targets = bySet
+  const targets = interactive
     ? points
         .map((p, i) => {
           const start = i ? (x(i - 1) + x(i)) / 2 : left;
           const stop =
             i + 1 < points.length ? (x(i) + x(i + 1)) / 2 : width - right;
           return (
-            '<rect data-chart-set="' +
+            '<rect data-chart-point="' +
             i +
             '" x="' +
             start +
@@ -221,7 +230,7 @@ export function plot(points, unit, { short = false, selectedSet = null } = {}) {
         '" cy="' +
         y(p.value) +
         '" ' +
-        (selectedSet === i
+        (selectedPoint === i
           ? 'class="selected-point" r="5"'
           : 'r="' + (points.length > 35 ? 1.5 : 3.5) + '"') +
         '><title>' +
@@ -239,10 +248,10 @@ export function plot(points, unit, { short = false, selectedSet = null } = {}) {
       unit +
         ' trend, ' +
         points.length +
-        (bySet
-          ? ' sets, selected set ' + (selectedSet + 1) + ', '
+        (interactive
+          ? ' entries, ' + dateText(points[selectedPoint].day) + ', '
           : ' entries, latest ') +
-        fmt(bySet ? values[selectedSet] : values.at(-1)) +
+        fmt(interactive ? values[selectedPoint] : values.at(-1)) +
         ' ' +
         unit,
     ) +
@@ -268,19 +277,19 @@ export function plot(points, unit, { short = false, selectedSet = null } = {}) {
     '"/>' +
     dots +
     '<text x="' +
-    (points.length === 1 && bySet ? x(0) : left) +
+    (singleDay ? (left + width - right) / 2 : left) +
     '" y="' +
     (height - 4) +
-    (points.length === 1 && bySet ? '" text-anchor="middle">' : '">') +
-    axisLabel(0) +
+    (singleDay ? '" text-anchor="middle">' : '">') +
+    dateText(points[0].day) +
     '</text>' +
-    (points.length > 1
+    (!singleDay
       ? '<text x="' +
         (width - right) +
         '" y="' +
         (height - 4) +
         '" text-anchor="end">' +
-        axisLabel(points.length - 1) +
+        dateText(points.at(-1).day) +
         '</text>'
       : '') +
     targets +

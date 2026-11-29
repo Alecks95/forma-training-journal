@@ -15,7 +15,13 @@ let state,
   toastTimer,
   lastRoute = '',
   restWasRunning = false;
-const ctx = { foodDay: localDay(), exercise: '', routine: '', graphSet: null };
+const ctx = {
+  foodDay: localDay(),
+  exercise: '',
+  routine: '',
+  graphSet: null,
+  graphPoint: null,
+};
 const main = document.querySelector('main'),
   nav = document.querySelector('nav');
 const bus =
@@ -342,6 +348,7 @@ async function actions(action, b) {
     case 'exercise-view':
       ctx.exercise = id;
       ctx.graphSet = null;
+      ctx.graphPoint = null;
       draw();
       scrollPageToTop('smooth');
       return;
@@ -453,9 +460,9 @@ async function actions(action, b) {
   }
 }
 document.addEventListener('click', async (e) => {
-  const chartSet = e.target.closest('[data-chart-set]');
-  if (chartSet) {
-    ctx.graphSet = Number(chartSet.dataset.chartSet);
+  const chartPoint = e.target.closest('[data-chart-point]');
+  if (chartPoint) {
+    ctx.graphPoint = Number(chartPoint.dataset.chartPoint);
     draw();
     return;
   }
@@ -471,6 +478,7 @@ document.addEventListener('change', async (e) => {
   const el = e.target;
   if (el.id === 'graph-set') {
     ctx.graphSet = Number(el.value);
+    ctx.graphPoint = null;
     draw();
     document.getElementById('graph-set')?.focus({ preventScroll: true });
     return;
@@ -485,6 +493,7 @@ document.addEventListener('change', async (e) => {
   if (el.id === 'exercise-select') {
     ctx.exercise = el.value;
     ctx.graphSet = null;
+    ctx.graphPoint = null;
     draw();
     return;
   }
