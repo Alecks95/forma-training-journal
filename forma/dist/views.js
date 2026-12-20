@@ -1,5 +1,6 @@
 import {
   localDay,
+  gymOf,
   dateAt,
   monday,
   shiftDay,
@@ -20,9 +21,9 @@ import {
   pill,
   head,
   sect,
-  labelIcon,
   plot,
 } from './ui.js';
+import { restControls } from './rest.js';
 const tabs = ['workouts', 'history', 'exercises', 'nutrition', 'weight'];
 export { tabs };
 const day = () => localDay();
@@ -35,13 +36,12 @@ const meter = (v, goal) =>
   '<div class="meter"><i style="width:' +
   Math.min(100, Math.max(0, (v / goal) * 100)) +
   '%"></i></div>';
-const boxIcon = (i, cls = '') =>
-  '<span class="metric-icon ' + cls + '">' + icon(i, 17) + '</span>';
+const boxIcon = (i) => '<span class="metric-icon">' + icon(i, 19) + '</span>';
 const infoRow = (glyph, title, sub) =>
   '<div class="empty-row"><span class="row-icon">' +
   icon(glyph) +
   '</span><div><strong>' +
-  title +
+  esc(title) +
   '</strong>' +
   sub +
   '</div></div>';
@@ -65,25 +65,91 @@ function listRow(glyph, title, sub, actions = '') {
 }
 const setCount = (count) => count + (count === 1 ? ' set' : ' sets');
 const sortedSessions = (s) => [...s.sessions].sort((a, b) => b.ended - a.ended);
+const gymColors = [
+  '#ffda44',
+  '#8ad6c2',
+  '#a8c9ff',
+  '#ffb496',
+  '#d2b4ff',
+  '#f39dc1',
+];
+
+function gymColor(gym) {
+  const i = gym.colorIndex ?? 0;
+  return gymColors[i] || 'hsl(' + ((i * 137.5) % 360) + ' 68% 76%)';
+}
+
+// Both calendars include every gym. Exercise progression uses only the selected one.
+function activityBetween(s, first, last) {
+  const sessions = [];
+  const byDay = new Map();
+  for (const gym of s.gyms) {
+    for (const workout of gym.sessions) {
+      if (workout.day < first || workout.day > last) continue;
+      const activity = { workout, gym };
+      sessions.push(activity);
+      if (!byDay.has(workout.day)) byDay.set(workout.day, []);
+      byDay.get(workout.day).push(activity);
+    }
+  }
+  sessions.sort((a, b) => b.workout.ended - a.workout.ended);
+  return { sessions, byDay };
+}
+
+function dayColor(entries) {
+  const gyms = [...new Set(entries.map(({ gym }) => gym))];
+  if (gyms.length === 1) return gymColor(gyms[0]);
+  const slice = 100 / gyms.length;
+  const stops = gyms.map(
+    (gym, i) => gymColor(gym) + ' ' + i * slice + '% ' + (i + 1) * slice + '%',
+  );
+  return 'linear-gradient(120deg,' + stops.join(',') + ')';
+}
+
+function gymLegend(s, sessions) {
+  if (s.gyms.length < 2 || !sessions.length) return '';
+  const shown = new Set(sessions.map(({ gym }) => gym));
+  return (
+    '<div class="gym-key">' +
+    s.gyms
+      .filter((g) => shown.has(g))
+      .map(
+        (g) =>
+          '<span style="--gym-color:' +
+          gymColor(g) +
+          '">' +
+          esc(g.name) +
+          '</span>',
+      )
+      .join('') +
+    '</div>'
+  );
+}
+
 function daySessions(list) {
   return rows(
     list
-      .map((w) =>
+      .map(({ workout: w, gym }) =>
         btn(
           'session-detail',
           rowInner(
             'workouts',
             w.name,
-            new Date(w.started).toLocaleTimeString(undefined, {
-              hour: 'numeric',
-              minute: '2-digit',
-            }) +
+            (gym.name ? gym.name + ' · ' : '') +
+              new Date(w.started).toLocaleTimeString(undefined, {
+                hour: 'numeric',
+                minute: '2-digit',
+              }) +
               ' · ' +
-              doneSets(w).length +
-              ' sets',
+              setCount(doneSets(w).length),
           ) + icon('chevron', 16),
           'row row-link',
-          idAttr(w.id),
+          idAttr(w.id) +
+            ' data-gym="' +
+            gym.id +
+            '" style="--gym-color:' +
+            gymColor(gym) +
+            '"',
         ),
       )
       .join(''),
@@ -120,7 +186,12 @@ function routineRow(r, s, expanded) {
     '<div class="routine">' +
     btn(
       'routine-toggle',
-      '<strong>' + esc(r.name) + '</strong>' + icon('chevron', 16),
+      '<span class="routine-icon">' +
+        icon('routine', 21) +
+        '</span><strong>' +
+        esc(r.name) +
+        '</strong>' +
+        icon('chevron', 17),
       'routine-toggle',
       idAttr(r.id) +
         ' aria-expanded="' +
@@ -143,40 +214,118 @@ function routineRow(r, s, expanded) {
     '</div></div></div></div>'
   );
 }
-function workoutScreen(s, c) {
+function gymButton(s) {
+  return btn(
+    'gyms',
+    icon('pin', 17) +
+      '<span>' +
+      esc(s.name || 'My gym') +
+      '</span>' +
+      icon('down', 15),
+    'gym-button',
+    'aria-haspopup="dialog"',
+  );
+}
+
+function weeklyActivity(s) {
+  const today = day();
+  const first = monday(today);
+  const { sessions: week, byDay } = activityBetween(s, first, today);
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = shiftDay(first, i);
+    const trained = byDay.get(date);
+    const current = date === today ? ' aria-current="date"' : '';
+    const name = dateText(date, { weekday: 'short' });
+    const label =
+      '<small>' +
+      name +
+      '</small><strong>' +
+      dateAt(date).getDate() +
+      '</strong>';
+    if (!trained)
+      return '<span class="week-day"' + current + '>' + label + '</span>';
+    return btn(
+      'week-day',
+      label,
+      'week-day trained',
+      'data-day="' +
+        date +
+        '" style="--gym-color:' +
+        dayColor(trained) +
+        '"' +
+        current +
+        ' aria-label="View workouts on ' +
+        dateText(date) +
+        '"',
+    );
+  }).join('');
   return (
-    head(
-      'Workout',
-      s.active
-        ? btn('resume', 'Resume workout', 'primary')
-        : btn(
-            'empty-start',
-            icon('plus', 16) + 'Start empty workout',
-            'primary',
-          ),
-    ) +
-    (s.active
-      ? '<div class="active-banner"><div><strong>' +
-        esc(s.active.name) +
-        '</strong><small>Workout in progress</small></div>' +
-        btn('resume', 'Resume', 'button') +
-        '</div>'
-      : '') +
-    sect(
-      'My routines',
-      btn('routine-new', icon('plus', 16) + 'New routine', 'text-btn'),
-    ) +
-    (s.routines.length
-      ? '<div class="routines">' +
-        s.routines.map((r) => routineRow(r, s, c.routine === r.id)).join('') +
-        '</div>'
-      : rows(
-          infoRow(
-            'book',
-            'No routines',
-            'Use New routine to save exercises, sets and rest times.',
-          ),
-        ))
+    '<section class="week-strip"><div class="row-between"><h2>This week</h2><small>' +
+    week.length +
+    (week.length === 1 ? ' workout' : ' workouts') +
+    '</small></div><div class="week-days">' +
+    days +
+    '</div>' +
+    gymLegend(s, week) +
+    '</section>'
+  );
+}
+
+function libraryEmpty(glyph, title, copy, action, label) {
+  return (
+    '<div class="library-empty"><div class="empty-art" aria-hidden="true">' +
+    '<span>' +
+    icon(glyph, 42) +
+    '</span></div><h3>' +
+    title +
+    '</h3><p>' +
+    copy +
+    '</p>' +
+    plus(action, label) +
+    '</div>'
+  );
+}
+
+function workoutScreen(s, c) {
+  const launch = s.active
+    ? btn(
+        'resume',
+        icon('play', 17) + '<span>Resume ' + esc(s.active.name) + '</span>',
+        'primary launch',
+      )
+    : btn(
+        'empty-start',
+        icon('play', 17) + 'Start empty workout',
+        'primary launch',
+      );
+  const routines = s.routines.length
+    ? sect(
+        'My routines',
+        btn('routine-new', icon('plus', 17) + 'New routine', 'button compact'),
+      ) +
+      '<div class="routines">' +
+      s.routines.map((r) => routineRow(r, s, c.routine === r.id)).join('') +
+      '</div>'
+    : libraryEmpty(
+        'routine',
+        'Create your first routine',
+        'Save exercises, sets and rest times so you can start your next workout in a tap.',
+        'routine-new',
+        'New routine',
+      );
+  return (
+    head('Workout', gymButton(s)) +
+    '<div class="workout-layout"><div class="quick-start">' +
+    weeklyActivity(s) +
+    launch +
+    '</div><section class="routine-section">' +
+    routines +
+    '</section></div>'
+  );
+}
+function stat(label, value) {
+  return (
+    '<div><small>' + label + '</small><strong>' + value + '</strong></div>'
   );
 }
 function historyScreen(s, c) {
@@ -191,18 +340,22 @@ function historyScreen(s, c) {
     0,
   ).getDate();
   const offset = (start.getDay() + 6) % 7;
-  const sessions = sortedSessions(s).filter((w) =>
-    w.day.startsWith(month + '-'),
+  const { sessions, byDay } = activityBetween(
+    s,
+    first,
+    shiftDay(localDay(next), -1),
   );
-  const counts = new Map();
-  for (const w of sessions) counts.set(w.day, (counts.get(w.day) || 0) + 1);
   const monthName = dateText(first, { month: 'long', year: 'numeric' });
   const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
     .map((d) => '<span class="weekday">' + d + '</span>')
     .join('');
+  const selectedDay = byDay.has(c.historyDay)
+    ? c.historyDay
+    : sessions[0]?.workout.day;
   const cells = Array.from({ length: daysInMonth }, (_, i) => {
     const date = month + '-' + String(i + 1).padStart(2, '0');
-    const count = counts.get(date);
+    const entries = byDay.get(date);
+    const count = entries?.length;
     const cls = 'calendar-day' + (date === today ? ' today' : '');
     const current = date === today ? ' aria-current="date"' : '';
     const firstColumn =
@@ -230,13 +383,28 @@ function historyScreen(s, c) {
         count +
         (count === 1 ? ' workout' : ' workouts') +
         '" aria-pressed="' +
-        (date === c.historyDay) +
+        (date === selectedDay) +
         '"' +
         current +
-        firstColumn,
+        ' style="--gym-color:' +
+        dayColor(entries) +
+        ';' +
+        (i === 0 ? 'grid-column-start:' + (offset + 1) : '') +
+        '"',
     );
   }).join('');
-  const selected = sessions.filter((w) => w.day === c.historyDay);
+  const selected = sessions.filter(
+    ({ workout }) => workout.day === selectedDay,
+  );
+  const sets = sessions.reduce(
+    (total, { workout: w }) => total + doneSets(w).length,
+    0,
+  );
+  const minutes = sessions.reduce(
+    (total, { workout: w }) =>
+      total + Math.max(1, Math.round((w.ended - w.started) / 60000)),
+    0,
+  );
   return (
     head('History') +
     '<div class="activity-history"><section class="activity-calendar" aria-label="Workout calendar"><div class="card-top">' +
@@ -261,20 +429,27 @@ function historyScreen(s, c) {
     '</div></div><div class="calendar-grid">' +
     weekdays +
     cells +
-    '</div><div class="calendar-key"><span>Workout day</span><span>' +
-    sessions.length +
-    (sessions.length === 1 ? ' workout' : ' workouts') +
-    ' this month</span></div></section>' +
+    '</div>' +
+    gymLegend(s, sessions) +
+    '<div class="month-stats">' +
+    stat('Workouts', fmt(sessions.length)) +
+    stat('Sets', fmt(sets)) +
+    stat('Minutes', fmt(minutes)) +
+    '</div></section><section class="day-detail">' +
     (selected.length
       ? sect(
-          dateText(c.historyDay, {
+          dateText(selectedDay, {
             weekday: 'long',
             month: 'short',
             day: 'numeric',
           }),
         ) + daySessions(selected)
-      : '') +
-    '</div>'
+      : infoRow(
+          'calendar',
+          'No workouts this month',
+          'Completed workouts appear here.',
+        )) +
+    '</section></div>'
   );
 }
 function nutrition(s, c) {
@@ -284,53 +459,46 @@ function nutrition(s, c) {
   const dateNav =
     '<div class="date-nav">' +
     smallBtn('day-prev', 'Previous day', 'left') +
+    '<label class="food-date">' +
+    icon('calendar', 17) +
+    (d === day()
+      ? 'Today'
+      : dateText(d, { month: 'short', day: 'numeric', year: 'numeric' })) +
     '<input class="date-control" aria-label="Food log date" type="date" id="food-day" value="' +
     esc(d) +
     '" max="' +
     day() +
-    '">' +
+    '"></label>' +
     smallBtn('day-next', 'Next day', 'chevron', d >= day() ? 'disabled' : '') +
     '</div>';
   return (
-    head('Nutrition', dateNav) +
-    '<div class="grid-wide"><section class="card"><div class="card-top"><h3>' +
-    boxIcon('flame', 'green') +
-    'Daily intake</h3>' +
+    head('Nutrition', plus('meal-new', 'Log food')) +
+    '<section class="intake"><div class="row-between">' +
+    dateNav +
     link('goals', 'Edit goals') +
-    '</div><div class="data-large">' +
+    '</div><div class="nutrients"><div class="calorie-ring" style="--intake:' +
+    Math.min(100, (t.kcal / s.goals.kcal) * 100) +
+    '%"><div><strong>' +
     fmt(t.kcal) +
-    ' <span>/ ' +
+    '</strong><small>of ' +
     fmt(s.goals.kcal) +
-    ' kcal</span></div>' +
-    meter(t.kcal, s.goals.kcal) +
-    '<div class="macro-grid">' +
+    ' kcal</small></div></div><div class="macros">' +
     ['protein', 'carbs', 'fat']
       .map(
         (k) =>
-          '<div><label>' +
+          '<div><div class="row-between"><strong>' +
           k[0].toUpperCase() +
           k.slice(1) +
-          '</label>' +
-          meter(t[k], s.goals[k]) +
-          '<small>' +
+          '</strong><small>' +
           fmt(t[k]) +
           ' / ' +
           fmt(s.goals[k]) +
-          ' g</small></div>',
+          ' g</small></div>' +
+          meter(t[k], s.goals[k]) +
+          '</div>',
       )
       .join('') +
-    '</div></section>' +
-    '<section class="card"><span class="tag">' +
-    icon('nutrition', 16) +
-    'Food log</span><h2 class="space-top">' +
-    (d === day() ? 'Today’s entries' : dateText(d)) +
-    '</h2><p class="subhead">' +
-    entries.length +
-    ' food ' +
-    (entries.length === 1 ? 'entry' : 'entries') +
-    ' logged</p>' +
-    plus('meal-new', 'Log food') +
-    '</section></div>' +
+    '</div></div></section><div class="food-lists"><section>' +
     sect('Food diary') +
     rows(
       entries.length
@@ -360,6 +528,7 @@ function nutrition(s, c) {
             'Choose a saved food and enter your servings.',
           ),
     ) +
+    '</section><section>' +
     sect(
       'Food library',
       btn('food-new', icon('plus', 15) + 'New food', 'button'),
@@ -382,7 +551,8 @@ function nutrition(s, c) {
             'Your reusable foods',
             'Save a food once with its portion, calories and macros.',
           ),
-    )
+    ) +
+    '</section></div>'
   );
 }
 function weight(s) {
@@ -396,31 +566,22 @@ function weight(s) {
     w ? fmt(displayWeight(w.value, s.unit)) + ' ' + s.unit : '—';
   return (
     head('Body weight', plus('weight-new', 'Log weight')) +
-    '<div class="grid-wide"><section class="card"><div class="card-top"><h3>' +
-    boxIcon('weight', 'blue') +
-    'Weekly average</h3>' +
-    pill(s.unit) +
-    '</div>' +
-    plot(
-      ws.map((w) => ({ ...w, value: displayWeight(w.value, s.unit) })),
-      s.unit,
+    '<section class="weight-summary"><div class="card-top"><h2>Weekly average</h2>' +
+    '<small>Mon – Sun</small></div><div class="week-values">' +
+    stat('This week', val(curr)) +
+    stat('Last week', val(prev)) +
+    stat(
+      'Difference',
+      diff === null ? '—' : (diff > 0 ? '+' : '') + fmt(diff) + ' ' + s.unit,
     ) +
-    '<p class="chart-note">One point per week with a weigh-in.</p></section>' +
-    '<section class="card"><span class="tag">' +
-    icon('calendar', 16) +
-    'This week</span><div class="data-large">' +
-    (curr ? fmt(displayWeight(curr.value, s.unit)) : '—') +
-    ' <span>' +
-    s.unit +
-    '</span></div><p class="subhead">' +
-    (curr
-      ? curr.count + ' weigh-in' + (curr.count === 1 ? '' : 's') + ' this week'
-      : 'No weigh-ins this week') +
-    '</p><div class="split-stats"><div><small>Last week</small><strong>' +
-    val(prev) +
-    '</strong></div><div><small>Difference</small><strong>' +
-    (diff === null ? '—' : (diff > 0 ? '+' : '') + fmt(diff) + ' ' + s.unit) +
-    '</strong></div></div><p class="chart-note">Weeks start Monday.</p></section></div>' +
+    '</div>' +
+    (ws.length
+      ? plot(
+          ws.map((w) => ({ ...w, value: displayWeight(w.value, s.unit) })),
+          s.unit,
+        )
+      : '') +
+    '</section>' +
     sect('Weigh-ins') +
     rows(
       list.length
@@ -512,13 +673,23 @@ function exercises(s, c) {
     )
     .join('');
   return (
-    head('Exercises', plus('exercise-new', 'New exercise')) +
+    head('Exercises', gymButton(s)) +
     (current
-      ? '<label class="field"><span>Exercise progression</span><select id="exercise-select" class="select">' +
+      ? '<div class="progress-view"><label class="field"><span>Exercise progression</span><select id="exercise-select" class="select">' +
         options +
         '</select></label>' +
         setSelector +
-        '<div class="grid2 space-top">' +
+        (point
+          ? '<div class="selected-day">' +
+            dateText(point.day, {
+              weekday: 'short',
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+            }) +
+            '</div>'
+          : '') +
+        '<div class="grid2">' +
         [
           ['kg', 'Weight', s.unit],
           ['reps', 'Reps', 'reps'],
@@ -526,7 +697,7 @@ function exercises(s, c) {
           .map(
             ([k, title, unit]) =>
               '<section class="card"><div class="card-top"><h3>' +
-              boxIcon(k === 'kg' ? 'workouts' : 'activity', 'green') +
+              boxIcon(k === 'kg' ? 'workouts' : 'activity') +
               title +
               '</h3>' +
               pill(
@@ -550,9 +721,18 @@ function exercises(s, c) {
               '</section>',
           )
           .join('') +
-        '</div>'
+        '</div></div>'
       : '') +
-    sect('Exercise library') +
+    (s.exercises.length
+      ? sect(
+          'Exercise library',
+          btn(
+            'exercise-new',
+            icon('plus', 16) + 'New exercise',
+            'button compact',
+          ),
+        )
+      : '') +
     rows(
       s.exercises.length
         ? s.exercises
@@ -576,10 +756,12 @@ function exercises(s, c) {
               ),
             )
             .join('')
-        : infoRow(
+        : libraryEmpty(
             'workouts',
-            'No exercises yet',
-            'Create a movement to use it in your routines.',
+            'Build your exercise library',
+            'Save a movement to use in your routines and track each set over time.',
+            'exercise-new',
+            'New exercise',
           ),
     )
   );
@@ -608,7 +790,12 @@ function activeExercise(s, item) {
       const prev = previous[j],
         data = entry + ' data-set-id="' + t.entryId + '"',
         prevText = prev?.done
-          ? fmt(displayWeight(prev.kg, s.unit)) + ' × ' + prev.reps
+          ? fmt(displayWeight(prev.kg, s.unit)) +
+            ' × ' +
+            prev.reps +
+            (prev.rir == null
+              ? ''
+              : '<small> ' + fmt(prev.rir) + ' RIR</small>')
           : '—';
       const inputs = [
         ['kg', t.kg == null ? '' : displayWeight(t.kg, s.unit)],
@@ -674,12 +861,7 @@ function activeExercise(s, item) {
     '<section class="run-card"><div class="card-top"><h3>' +
     esc(item.name) +
     '</h3><div class="button-row">' +
-    btn(
-      'rest-edit',
-      icon('timer', 15) + clockText(item.rest),
-      'rest-control',
-      entry + ' aria-label="Edit rest for ' + esc(item.name) + '"',
-    ) +
+    restControls(s.active, item, entry) +
     smallBtn('manage-exercise', 'Manage ' + item.name, 'menu', entry) +
     '</div></div>' +
     tableHead +
@@ -702,9 +884,13 @@ export function runner(s) {
   if (!a) return workoutScreen(s, {});
   const done = doneSets(a),
     total = a.items.reduce((n, i) => n + i.sets.length, 0);
-  const volume = done.reduce((sum, t) => sum + t.kg * t.reps, 0),
-    rest = Math.max(0, Math.ceil((a.restUntil - Date.now()) / 1000));
+  const volume = done.reduce((sum, t) => sum + t.kg * t.reps, 0);
   return (
+    '<div class="run-location">' +
+    btn('exit-run', icon('down', 16) + 'Minimize', 'text-btn') +
+    '<span>' +
+    esc(s.name) +
+    '</span></div>' +
     head(
       a.name,
       btn('finish', 'Finish', 'finish-button', done.length ? '' : 'disabled'),
@@ -720,16 +906,7 @@ export function runner(s) {
     ' / ' +
     total +
     '</strong></div></div>' +
-    '<div class="rest-bar ' +
-    (rest ? '' : 'hide') +
-    '" id="rest-bar" aria-label="Rest timer"><div>' +
-    icon('timer', 18) +
-    ' <strong id="timer-count">' +
-    clockText(rest) +
-    '</strong> rest</div><div class="button-row">' +
-    btn('rest-add', '+15s', 'button') +
-    btn('rest-skip', 'Skip', 'button') +
-    '</div></div>' +
+    meter(done.length, total || 1) +
     (a.items.length
       ? '<div class="session-exercises">' +
         a.items.map((i) => activeExercise(s, i)).join('') +
@@ -751,6 +928,7 @@ export function runner(s) {
   );
 }
 export function renderView(route, s, c) {
+  const gym = gymOf(s);
   return (
     {
       workouts: workoutScreen,
@@ -760,5 +938,14 @@ export function renderView(route, s, c) {
       exercises,
       run: runner,
     }[route] || workoutScreen
-  )(s, c);
+  )(
+    {
+      ...s,
+      name: gym.name,
+      exercises: gym.exercises,
+      routines: gym.routines,
+      sessions: gym.sessions,
+    },
+    c,
+  );
 }

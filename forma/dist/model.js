@@ -21,15 +21,32 @@ export const kgWeight = (value, unit) =>
   Number(value) / (unit === 'lb' ? LB : 1);
 export const macros = ['kcal', 'protein', 'carbs', 'fat'];
 
-export function initialState() {
+export function makeGym(name = '', gyms = []) {
+  const used = new Set(gyms.map((gym) => gym.colorIndex));
+  let colorIndex = 0;
+  while (used.has(colorIndex)) colorIndex++;
   return {
-    version: 1,
-    starterLibraryRemoved: true,
-    unit: 'kg',
-    goals: { kcal: 2000, protein: 120, carbs: 250, fat: 60 },
+    id: uid(),
+    name,
+    colorIndex,
     exercises: [],
     routines: [],
     sessions: [],
+  };
+}
+export const gymOf = (state, id = state.gymId) =>
+  state.gyms.find((g) => g.id === id);
+
+export function initialState() {
+  const gym = makeGym();
+  return {
+    version: 2,
+    starterLibraryRemoved: true,
+    gymId: gym.id,
+    gyms: [gym],
+    needsGymName: false,
+    unit: 'kg',
+    goals: { kcal: 2000, protein: 120, carbs: 250, fat: 60 },
     active: null,
     foods: [],
     meals: [],
@@ -55,7 +72,7 @@ function originalTargets(row, original) {
 }
 
 function removeStarterLibrary(journal) {
-  if (journal.starterLibraryRemoved === true) return false;
+  if (journal.starterLibraryRemoved === true) return;
   // Deleting a library exercise also removed its row from the original routine.
   const remaining = oldExercises.filter((o) =>
     journal.exercises.some((e) => e.id === o.id),
@@ -86,7 +103,21 @@ function removeStarterLibrary(journal) {
   });
   // Sessions store their own exercise names and sets, including progression history.
   journal.starterLibraryRemoved = true;
-  return true;
+}
+
+function upgradeJournal(state) {
+  if (state.version === 2) return state;
+  if (state.version !== 1) throw Error('Unsupported journal version.');
+  removeStarterLibrary(state);
+  const { exercises, routines, sessions, ...journal } = state;
+  const gym = { ...makeGym(), exercises, routines, sessions };
+  return {
+    ...journal,
+    version: 2,
+    gymId: gym.id,
+    gyms: [gym],
+    needsGymName: Boolean(journal.active || routines.length || sessions.length),
+  };
 }
 
 export function emptySet() {
@@ -103,6 +134,7 @@ export function sessionExerciseItem(exercise, targets = exercise) {
 }
 
 export function startSession(routine, state) {
+  const gym = gymOf(state);
   return {
     id: uid(),
     name: routine.name,
@@ -112,7 +144,7 @@ export function startSession(routine, state) {
     restUntil: 0,
     items: routine.items.map((item) =>
       sessionExerciseItem(
-        state.exercises.find((e) => e.id === item.exerciseId),
+        gym.exercises.find((e) => e.id === item.exerciseId),
         item,
       ),
     ),
@@ -193,72 +225,103 @@ const dayOk = (x) =>
 const planOk = (x) => integer(x.sets, 1, 100) && integer(x.rest, 0, 3600);
 const nutritionOk = (x) => macros.every((k) => numeric(x[k], 0, 1000000));
 const unique = (a, key) => new Set(a.map((x) => x[key])).size === a.length;
+const namedListOk = (list) =>
+  Array.isArray(list) &&
+  list.every((x) => idOk(x.id) && nameOk(x.name)) &&
+  unique(list, 'id');
+
+function sessionOk(x) {
+  return (
+    idOk(x.id) &&
+    nameOk(x.name) &&
+    idOk(x.routineId) &&
+    dayOk(x.day) &&
+    numeric(x.started, 1, 1e14) &&
+    numeric(x.restUntil, 0, 1e14) &&
+    (x.restSetId == null || idOk(x.restSetId)) &&
+    Array.isArray(x.items) &&
+    unique(
+      x.items.filter((item) => item.entryId !== undefined),
+      'entryId',
+    ) &&
+    x.items.every(
+      (i) =>
+        idOk(i.exerciseId) &&
+        (i.entryId === undefined || idOk(i.entryId)) &&
+        nameOk(i.name) &&
+        integer(i.rest, 0, 3600) &&
+        Array.isArray(i.sets) &&
+        i.sets.length > 0 &&
+        unique(
+          i.sets.filter((set) => set.entryId !== undefined),
+          'entryId',
+        ) &&
+        i.sets.every(
+          (set) =>
+            (integer(set.reps, 1, 999) || (set.reps === null && !set.done)) &&
+            (integer(set.rir, 0, 20) || (set.rir === null && !set.done)) &&
+            (numeric(set.kg, 0, 100000) || (set.kg === null && !set.done)) &&
+            typeof set.done === 'boolean' &&
+            (set.entryId === undefined || idOk(set.entryId)),
+        ),
+    )
+  );
+}
+
+function trainingOk(gym) {
+  if (
+    !namedListOk(gym.exercises) ||
+    !namedListOk(gym.routines) ||
+    !namedListOk(gym.sessions)
+  )
+    return false;
+  const exerciseIds = new Set(gym.exercises.map((e) => e.id));
+  return (
+    gym.exercises.every(planOk) &&
+    gym.routines.every(
+      (r) =>
+        Array.isArray(r.items) &&
+        r.items.every((i) => exerciseIds.has(i.exerciseId) && planOk(i)),
+    ) &&
+    gym.sessions.every(
+      (x) =>
+        sessionOk(x) &&
+        doneSets(x).length > 0 &&
+        numeric(x.ended, x.started, 1e14),
+    )
+  );
+}
+
+function gymsOk(s) {
+  if (s.version === 1) return trainingOk(s);
+  if (s.version !== 2 || !Array.isArray(s.gyms) || !gymOf(s)) return false;
+  const names = new Set();
+  for (const gym of s.gyms) {
+    if (gym.colorIndex !== undefined && !integer(gym.colorIndex, 0, 1e8))
+      return false;
+    const unnamed = s.gyms.length === 1 && gym.name === '';
+    if (!idOk(gym.id) || (!unnamed && !nameOk(gym.name)) || !trainingOk(gym))
+      return false;
+    names.add(gym.name.trim().toLowerCase());
+  }
+  return (
+    unique(s.gyms, 'id') &&
+    names.size === s.gyms.length &&
+    (s.needsGymName === undefined || typeof s.needsGymName === 'boolean') &&
+    (!s.needsGymName || gymOf(s).name === '')
+  );
+}
+
 export function validState(s) {
   try {
-    if (
-      s.version !== 1 ||
-      !['kg', 'lb'].includes(s.unit) ||
-      !nutritionOk(s.goals) ||
-      !macros.every((k) => s.goals[k] > 0)
-    )
-      return false;
-    for (const key of [
-      'exercises',
-      'routines',
-      'sessions',
-      'foods',
-      'meals',
-      'weights',
-    ])
-      if (!Array.isArray(s[key])) return false;
-    for (const key of ['exercises', 'routines', 'sessions', 'foods', 'meals'])
-      if (
-        !s[key].every((x) => idOk(x.id) && nameOk(x.name)) ||
-        !unique(s[key], 'id')
-      )
-        return false;
-    const hasExercise = (id) => s.exercises.some((e) => e.id === id);
-    const sessionOk = (x) =>
-      idOk(x.id) &&
-      nameOk(x.name) &&
-      idOk(x.routineId) &&
-      dayOk(x.day) &&
-      numeric(x.started, 1, 1e14) &&
-      numeric(x.restUntil, 0, 1e14) &&
-      Array.isArray(x.items) &&
-      unique(
-        x.items.filter((item) => item.entryId !== undefined),
-        'entryId',
-      ) &&
-      x.items.every(
-        (i) =>
-          idOk(i.exerciseId) &&
-          (i.entryId === undefined || idOk(i.entryId)) &&
-          nameOk(i.name) &&
-          integer(i.rest, 0, 3600) &&
-          Array.isArray(i.sets) &&
-          i.sets.length > 0 &&
-          unique(
-            i.sets.filter((set) => set.entryId !== undefined),
-            'entryId',
-          ) &&
-          i.sets.every(
-            (set) =>
-              (integer(set.reps, 1, 999) || (set.reps === null && !set.done)) &&
-              (integer(set.rir, 0, 20) || (set.rir === null && !set.done)) &&
-              (numeric(set.kg, 0, 100000) || (set.kg === null && !set.done)) &&
-              typeof set.done === 'boolean' &&
-              (set.entryId === undefined || idOk(set.entryId)),
-          ),
-      );
     return (
-      s.exercises.every(planOk) &&
-      s.routines.every(
-        (r) =>
-          Array.isArray(r.items) &&
-          r.items.every((i) => hasExercise(i.exerciseId) && planOk(i)),
-      ) &&
+      ['kg', 'lb'].includes(s.unit) &&
+      nutritionOk(s.goals) &&
+      macros.every((k) => s.goals[k] > 0) &&
+      gymsOk(s) &&
+      namedListOk(s.foods) &&
       s.foods.every((f) => nameOk(f.portion) && nutritionOk(f)) &&
+      namedListOk(s.meals) &&
       s.meals.every(
         (m) =>
           idOk(m.foodId) &&
@@ -267,14 +330,9 @@ export function validState(s) {
           numeric(m.servings, 0.01, 1000) &&
           nutritionOk(m),
       ) &&
+      Array.isArray(s.weights) &&
       unique(s.weights, 'day') &&
       s.weights.every((w) => dayOk(w.day) && numeric(w.kg, 0.01, 2000)) &&
-      s.sessions.every(
-        (x) =>
-          sessionOk(x) &&
-          doneSets(x).length > 0 &&
-          numeric(x.ended, x.started, 1e14),
-      ) &&
       (s.active === null || sessionOk(s.active))
     );
   } catch {
@@ -303,15 +361,15 @@ export function updateJournal(change) {
     let result, problem;
     req.onsuccess = () => {
       try {
-        result = req.result || initialState();
+        const stored = req.result;
+        result = stored ? upgradeJournal(stored) : initialState();
+        const migrated = result !== stored;
         const replacement = change?.(result);
-        if (replacement) result = replacement;
-        const migrated = removeStarterLibrary(result);
+        if (replacement) result = upgradeJournal(replacement);
         // Older sessions identify rows by position. Give each occurrence a stable
         // identity before displaying it, including duplicate exercises in a workout.
         const keyed = result.active && keyWorkoutRows(result.active);
-        if (change || !req.result || migrated || keyed)
-          store.put(result, 'state');
+        if (change || migrated || keyed) store.put(result, 'state');
       } catch (e) {
         problem = e;
         tx.abort();

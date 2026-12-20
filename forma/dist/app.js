@@ -1,5 +1,6 @@
 import {
   openDatabase,
+  gymOf,
   updateJournal,
   localDay,
   shiftDay,
@@ -11,10 +12,11 @@ import {
 import { icon, btn, esc, smallBtn, field, clockText } from './ui.js';
 import { renderView, tabs } from './views.js';
 import { buildForms } from './forms.js';
+import { tickRest, toggleFloatingTimer, restEditor } from './rest.js';
+import { buildGyms } from './gyms.js';
 let state,
   toastTimer,
-  lastRoute = '',
-  restWasRunning = false;
+  lastRoute = '';
 const ctx = {
   foodDay: localDay(),
   exercise: '',
@@ -51,6 +53,19 @@ function draw() {
     location.replace('#workouts');
     return;
   }
+  if (ctx.gymId !== state.gymId) {
+    Object.assign(ctx, {
+      gymId: state.gymId,
+      exercise: '',
+      routine: '',
+      graphSet: null,
+      graphPoint: null,
+      historyDay: null,
+      historyMonth: null,
+    });
+    scrollPageToTop('instant');
+  }
+  main.dataset.route = p;
   main.innerHTML = renderView(p, state, ctx);
   nav.querySelectorAll('a').forEach((a) => {
     const active = a.hash === '#' + (p === 'run' ? 'workouts' : p);
@@ -76,7 +91,12 @@ async function refresh() {
   return state;
 }
 async function save(fn, render = true) {
-  state = await updateJournal(fn);
+  const gymId = state.gymId;
+  state = await updateJournal((journal) => {
+    if (journal.gymId !== gymId)
+      throw Error('Your gym changed in another window. Reopen this screen.');
+    return fn(journal);
+  });
   bus?.postMessage('saved');
   if (render) draw();
   return state;
@@ -146,7 +166,17 @@ function form(title, html, label, submit) {
 }
 const confirm = (title, summary, label, submit) =>
   form(title, '<p>' + esc(summary) + '</p>', label, submit);
+const gyms = buildGyms({
+  state: () => state,
+  save,
+  form,
+  confirm,
+  sheet,
+  toast,
+  closeAll,
+});
 const forms = buildForms({
+  promptForGym: gyms.promptForGym,
   state: () => state,
   ctx,
   save,
@@ -159,24 +189,12 @@ const forms = buildForms({
   refresh,
 });
 function tick() {
-  const bar = document.querySelector('#rest-bar');
-  if (!state?.active || !bar) {
-    restWasRunning = false;
-    return;
-  }
-  const sec = Math.max(
-    0,
-    Math.ceil((state.active.restUntil - Date.now()) / 1000),
-  );
-  bar.classList.toggle('hide', !sec);
+  tickRest(state?.active, toast);
   const elapsed = document.querySelector('#elapsed');
-  if (elapsed)
+  if (elapsed && state?.active)
     elapsed.textContent = clockText(
       Math.max(0, Math.floor((Date.now() - state.active.started) / 1000)),
     );
-  if (sec) bar.querySelector('#timer-count').textContent = clockText(sec);
-  else if (restWasRunning) toast('Rest complete');
-  restWasRunning = !!sec;
 }
 function requireActive(s, id) {
   if (!s.active || s.active.id !== id)
@@ -199,7 +217,7 @@ async function begin(id) {
   closeAll();
   await save((s) => {
     if (s.active) return;
-    const r = s.routines.find((x) => x.id === id);
+    const r = gymOf(s).routines.find((x) => x.id === id);
     if (!r) throw Error('Choose an existing routine.');
     if (!r.items.length) throw Error('Add an exercise to this routine first.');
     s.active = startSession(r, s);
@@ -222,6 +240,7 @@ async function completeSet(b) {
     const item = activeItem(s, workout, entry);
     const a = s.active;
     Object.assign(findSet(item, setId), values, { done });
+    if (!done && a.restSetId !== setId) return;
     a.restUntil = done && item.rest ? Date.now() + item.rest * 1000 : 0;
     a.restSetId = a.restUntil ? setId : null;
   });
@@ -235,10 +254,11 @@ function finish() {
     await save((s) => {
       const w = requireActive(s, a.id);
       if (!doneSets(w).length) throw Error('Complete a set before finishing.');
-      s.sessions.push({
+      gymOf(s).sessions.push({
         ...w,
         ended: Math.max(w.started, Date.now()),
         restUntil: 0,
+        restSetId: null,
       });
       s.active = null;
     }, false);
@@ -278,10 +298,12 @@ function editRest(workout, entry) {
   const item = activeItem(state, workout, entry);
   form(
     'Rest timer',
-    field('Rest after each set (seconds)', 'rest', item.rest, {
-      max: 3600,
-      step: 1,
-    }) + '<p>Applies to this exercise in the current session.</p>',
+    restEditor(state.active, item) +
+      field('Rest after each set (seconds)', 'rest', item.rest, {
+        max: 3600,
+        step: 1,
+      }) +
+      '<p>Applies to this exercise in the current session.</p>',
     'Save rest time',
     async (fd) => {
       await save((s) => {
@@ -300,6 +322,21 @@ async function actions(action, b) {
       return;
     case 'close':
       dialog?.close();
+      return;
+    case 'gyms':
+      dialog?.close();
+      gyms.picker();
+      return;
+    case 'gym-switch':
+      return gyms.select(id);
+    case 'gym-edit':
+    case 'gym-new':
+      gyms.edit(id);
+      return;
+    case 'week-day':
+      ctx.historyMonth = day.slice(0, 7);
+      ctx.historyDay = day;
+      go('history');
       return;
     case 'settings':
       forms.settings();
@@ -336,10 +373,10 @@ async function actions(action, b) {
       forms.routine(id);
       return;
     case 'session-detail':
-      await forms.sessionDetails(id);
+      await forms.sessionDetails(id, b.dataset.gym);
       return;
     case 'manage-exercise':
-      forms.manageExercise(b.dataset.workout, b.dataset.entry);
+      forms.manageExercise(b.dataset.workout, b.dataset.entry, b.dataset.gym);
       return;
     case 'exercise-new':
     case 'exercise-edit':
@@ -438,17 +475,27 @@ async function actions(action, b) {
       return;
     case 'set-check':
       return completeSet(b);
+    case 'rest-float':
+      return toggleFloatingTimer(state.active, toast);
     case 'rest-edit':
       editRest(b.dataset.workout, b.dataset.entry);
       return;
     case 'rest-add':
     case 'rest-skip': {
-      const id = state.active.id;
+      if (!state.active) return;
+      const { id, restSetId } = state.active;
+      if (b.dataset.restSet !== restSetId) return;
       await save((s) => {
         const a = requireActive(s, id);
-        a.restUntil =
-          action === 'rest-add' ? Math.max(Date.now(), a.restUntil) + 15000 : 0;
-      });
+        if (a.restSetId !== restSetId || a.restUntil <= Date.now()) return;
+        if (action === 'rest-add') a.restUntil += 15000;
+        else {
+          a.restUntil = 0;
+          a.restSetId = null;
+        }
+      }, false);
+      if (action === 'rest-skip') dialog?.close();
+      tick();
       return;
     }
     case 'finish':
@@ -547,16 +594,24 @@ if (
     });
   }
 }
-bus?.addEventListener('message', async () => {
-  if (document.activeElement?.matches('[data-set]')) return;
+async function syncJournal() {
+  const previous = state;
   await refresh();
-  draw();
-});
-document.addEventListener('visibilitychange', async () => {
-  if (document.visibilityState === 'visible' && state) {
-    await refresh();
-    draw();
+  if (previous?.gymId !== state.gymId) {
+    closeAll();
+    gyms.promptForGym();
+  } else if (
+    document.activeElement?.matches('[data-set]') &&
+    previous.active?.id === state.active?.id
+  ) {
+    tick();
+    return;
   }
+  draw();
+}
+bus?.addEventListener('message', syncJournal);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state) syncJournal();
 });
 nav.innerHTML =
   tabs
@@ -587,7 +642,8 @@ async function init() {
     return;
   }
   draw();
-  setInterval(tick, 350);
+  gyms.promptForGym();
+  setInterval(tick, 300);
   if ('serviceWorker' in navigator && window.isSecureContext) {
     navigator.serviceWorker
       .register('./sw.js', { scope: './' })

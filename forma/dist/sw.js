@@ -1,12 +1,15 @@
 const scope = new URL(self.registration.scope);
 const prefix = 'forma-assets-' + scope.pathname + '-';
-const cacheName = prefix + 'v23';
+const cacheName = prefix + 'v24';
 const assets = [
   './',
   './index.html',
   './app.js',
   './ui.js',
   './views.js',
+  './gyms.js',
+  './rest.js',
+  './assets/rest.mp4',
   './forms.js',
   './model.js',
   './style.css',

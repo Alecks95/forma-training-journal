@@ -1,8 +1,12 @@
 const paths = {
+  pin: '<path d="M20 10c0 5-6 10-8 12-2-2-8-7-8-12a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/>',
+  routine:
+    '<rect x="4" y="4.5" width="16" height="17" rx="3"/><rect x="9" y="2.5" width="6" height="4" rx="1.5" fill="white"/><path d="M8 11h8m-8 4h5"/>',
+  pip: '<rect x="2" y="4" width="20" height="16" rx="3"/><rect x="11.5" y="11.5" width="7" height="5" rx=".8" fill="currentColor"/><path d="m5.5 7.5 3.2 3.2m0-3v3h-3"/>',
   overview:
     '<rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/>',
   workouts:
-    '<path d="m6 7 11 11M3 9l6-6m6 18 6-6M2.5 6.5l4-4m11 19 4-4M5 12l7-7m0 14 7-7"/>',
+    '<g transform="rotate(-40 12 12)"><rect x="4" y="5" width="3.5" height="14" rx="1.3"/><rect x="16.5" y="5" width="3.5" height="14" rx="1.3"/><path d="M1.5 9v6m21-6v6M7.5 12h9"/></g>',
   nutrition:
     '<path d="M6 3v6m3-6v6m3-6v6c0 2-1.3 3-3 3s-3-1-3-3m3 3v9M19 3c-3 3-4 7-4 10h4m0-10v18"/>',
   weight:
@@ -81,8 +85,6 @@ export const head = (title, action = '') =>
   '<div class="page-head"><h1>' + esc(title) + '</h1>' + action + '</div>';
 export const sect = (title, action = '') =>
   '<div class="section-head"><h2>' + title + '</h2>' + action + '</div>';
-export const labelIcon = (key, label) =>
-  '<span class="icon-label">' + icon(key, 17) + label + '</span>';
 export function field(label, key, value, props = {}) {
   const {
     type = 'number',
@@ -132,8 +134,8 @@ export function plot(
       '</span><small>Awaiting first entry</small></div>'
     );
   const interactive = selectedPoint !== null;
-  const width = interactive ? 360 : 520,
-    height = short ? 105 : interactive ? 150 : 190,
+  const width = 360,
+    height = short ? 105 : interactive ? 146 : 162,
     left = 47,
     right = 16,
     top = 16,

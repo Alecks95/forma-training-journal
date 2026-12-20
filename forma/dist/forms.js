@@ -1,5 +1,6 @@
 import {
   uid,
+  gymOf,
   sessionExerciseItem,
   localDay,
   displayWeight,
@@ -146,7 +147,7 @@ export function buildForms(env) {
     editor.querySelector('[data-remove-saved]').onclick = () => {
       let effect = 'Remove this ' + kind + ' from your library?';
       if (kind === 'exercise') {
-        const count = state().routines.filter((r) =>
+        const count = gymOf(state()).routines.filter((r) =>
           r.items.some((i) => i.exerciseId === record.id),
         ).length;
         effect = count
@@ -168,11 +169,12 @@ export function buildForms(env) {
         'Remove ' + kind,
         async () => {
           await save((s) => {
-            s[collection] = s[collection].filter(
+            const owner = kind === 'food' ? s : gymOf(s);
+            owner[collection] = owner[collection].filter(
               (item) => item.id !== record.id,
             );
             if (kind === 'exercise') {
-              for (const routine of s.routines)
+              for (const routine of gymOf(s).routines)
                 routine.items = routine.items.filter(
                   (item) => item.exerciseId !== record.id,
                 );
@@ -185,7 +187,7 @@ export function buildForms(env) {
     };
   }
   function exercise(id, onSaved, sessionId) {
-    const existing = state().exercises.find((e) => e.id === id),
+    const existing = gymOf(state()).exercises.find((e) => e.id === id),
       x = existing || { name: '', sets: 3, rest: 90 };
     const editor = form(
       existing ? 'Edit exercise' : 'New exercise',
@@ -198,7 +200,7 @@ export function buildForms(env) {
           ...readTargets(fd),
         };
         await save((s) => {
-          saveLibraryItem(s.exercises, record, existing);
+          saveLibraryItem(gymOf(s).exercises, record, existing);
           if (sessionId) appendSessionExercise(s, sessionId, record);
         });
         onSaved?.(record);
@@ -208,7 +210,7 @@ export function buildForms(env) {
     addRemoveAction(editor, 'exercise', existing);
   }
   function routine(id) {
-    const old = state().routines.find((r) => r.id === id),
+    const old = gymOf(state()).routines.find((r) => r.id === id),
       items = old?.items || [];
     const dlg = form(
       old ? 'Edit routine' : 'New routine',
@@ -217,7 +219,7 @@ export function buildForms(env) {
         btn('inline', 'New exercise', 'text-btn', 'data-new-exercise') +
         '</div><div class="stack" data-items></div><div class="exercise-picker">' +
         '<select class="select" aria-label="Exercise to add" data-pick>' +
-        options(state().exercises, null) +
+        options(gymOf(state()).exercises, null) +
         '</select>' +
         btn('inline', icon('plus', 16) + 'Add', 'button', 'data-add') +
         '</div>',
@@ -236,12 +238,14 @@ export function buildForms(env) {
         };
         await save((s) => {
           if (
-            items.some((i) => !s.exercises.some((e) => e.id === i.exerciseId))
+            items.some(
+              (i) => !gymOf(s).exercises.some((e) => e.id === i.exerciseId),
+            )
           )
             throw Error(
               'A selected exercise was removed. Remove it from this draft before saving.',
             );
-          saveLibraryItem(s.routines, record, old);
+          saveLibraryItem(gymOf(s).routines, record, old);
         });
         toast('Routine saved');
       },
@@ -251,7 +255,7 @@ export function buildForms(env) {
     const list = dlg.querySelector('[data-items]'),
       picker = dlg.querySelector('[data-pick]');
     function addItem(eid, values) {
-      const e = state().exercises.find((e) => e.id === eid);
+      const e = gymOf(state()).exercises.find((e) => e.id === eid);
       if (!e) return;
       const block = document.createElement('div');
       block.className = 'plan-item';
@@ -271,7 +275,7 @@ export function buildForms(env) {
     dlg.querySelector('[data-add]').onclick = () => addItem(picker.value);
     dlg.querySelector('[data-new-exercise]').onclick = () =>
       exercise(null, (e) => {
-        picker.innerHTML = options(state().exercises, e.id);
+        picker.innerHTML = options(gymOf(state()).exercises, e.id);
         addItem(e.id);
       });
   }
@@ -449,21 +453,22 @@ export function buildForms(env) {
       },
     );
   }
-  async function sessionDetails(id) {
-    let w = state().sessions.find((x) => x.id === id);
+  async function sessionDetails(id, gymId) {
+    let w = gymOf(state(), gymId)?.sessions.find((x) => x.id === id);
     if (!w) return;
     if (w.items.some((i) => !i.entryId || i.sets.some((set) => !set.entryId))) {
       await save((s) => {
-        const workout = s.sessions.find((x) => x.id === id);
+        const workout = gymOf(s, gymId)?.sessions.find((x) => x.id === id);
         if (workout) keyWorkoutRows(workout);
       }, false);
-      w = state().sessions.find((x) => x.id === id);
+      w = gymOf(state(), gymId)?.sessions.find((x) => x.id === id);
       if (!w) return;
     }
     const s = state();
     const detail = sheet(
       w.name,
       '<p>' +
+        (gymOf(s, gymId).name ? esc(gymOf(s, gymId).name) + ' · ' : '') +
         dateText(w.day, { weekday: 'long', month: 'long', day: 'numeric' }) +
         ' · ' +
         doneSets(w).length +
@@ -481,7 +486,13 @@ export function buildForms(env) {
                 'manage-exercise',
                 'Manage ' + i.name,
                 'menu',
-                'data-workout="' + w.id + '" data-entry="' + i.entryId + '"',
+                'data-gym="' +
+                  gymId +
+                  '" data-workout="' +
+                  w.id +
+                  '" data-entry="' +
+                  i.entryId +
+                  '"',
               ) +
               '</div><div class="history-sets">' +
               i.sets
@@ -515,21 +526,22 @@ export function buildForms(env) {
         'Delete workout',
         async () => {
           await save((s) => {
-            s.sessions = s.sessions.filter((x) => x.id !== id);
+            const gym = gymOf(s, gymId);
+            if (gym) gym.sessions = gym.sessions.filter((x) => x.id !== id);
           });
           detail.close();
           toast('Workout deleted');
         },
       );
   }
-  function manageExercise(workoutId, entryId) {
-    const active = state().active?.id === workoutId;
+  function manageExercise(workoutId, entryId, gymId) {
+    const active = !gymId && state().active?.id === workoutId;
     const getWorkout = (s) =>
       active
         ? s.active?.id === workoutId
           ? s.active
           : null
-        : s.sessions.find((w) => w.id === workoutId);
+        : gymOf(s, gymId)?.sessions.find((w) => w.id === workoutId);
     const workout = getWorkout(state());
     const item = workout?.items.find((i) => i.entryId === entryId);
     if (!item) throw Error('This exercise is no longer in the workout.');
@@ -617,7 +629,9 @@ export function buildForms(env) {
                 throw Error(
                   'The workout changed. Reopen it to confirm deleting the last set.',
                 );
-              s.sessions = s.sessions.filter((x) => x.id !== workoutId);
+              gymOf(s, gymId).sessions = gymOf(s, gymId).sessions.filter(
+                (x) => x.id !== workoutId,
+              );
             }
           });
           options.close();
@@ -625,7 +639,7 @@ export function buildForms(env) {
             document
               .querySelector('dialog[data-history-id="' + workoutId + '"]')
               ?.close();
-            await sessionDetails(workoutId);
+            await sessionDetails(workoutId, gymId);
           }
           toast(deletesWorkout ? 'Workout deleted' : 'Removed from workout');
         },
@@ -636,7 +650,17 @@ export function buildForms(env) {
     const unit = state().unit;
     const dlg = sheet(
       'Settings',
-      '<div class="form-body"><div><h3>Weight unit</h3><p class="subhead">Used for lifts, weigh-ins and charts.</p><div class="segmented">' +
+      '<div class="form-body"><div class="settings-gym"><h3>Gyms</h3>' +
+        btn(
+          'gyms',
+          icon('pin', 19) +
+            '<span>' +
+            esc(gymOf(state()).name || 'Name your gym') +
+            '</span>' +
+            icon('chevron', 17),
+          'gym-settings-button',
+        ) +
+        '</div><div class="settings-group"><h3>Weight unit</h3><p class="subhead">Used for lifts, weigh-ins and charts.</p><div class="segmented">' +
         ['kg', 'lb']
           .map((u) =>
             btn(
@@ -648,7 +672,7 @@ export function buildForms(env) {
           )
           .join('') +
         '</div></div>' +
-        '<div class="settings-group"><h3>Journal backup</h3><p>Your entries stay on this device. Export a copy to restore them here or on a new phone.</p><div class="button-row">' +
+        '<div class="settings-group"><h3>Journal backup</h3><p>One backup includes every gym, your nutrition log and your weigh-ins.</p><div class="button-row">' +
         btn('inline', 'Export backup', 'button', 'data-export') +
         btn('inline', 'Restore backup', 'button', 'data-restore') +
         '</div><input type="file" accept=".json,application/json" hidden data-file></div>' +
@@ -707,7 +731,12 @@ export function buildForms(env) {
         confirm(
           'Restore this backup?',
           'This replaces this device’s journal with ' +
-            content.journal.sessions.length +
+            (content.journal.version === 1
+              ? content.journal.sessions.length
+              : content.journal.gyms.reduce(
+                  (count, g) => count + g.sessions.length,
+                  0,
+                )) +
             ' completed workouts, ' +
             content.journal.meals.length +
             ' food entries and ' +
@@ -716,6 +745,7 @@ export function buildForms(env) {
           'Restore backup',
           async () => {
             await save(() => content.journal);
+            env.promptForGym();
             dlg.close();
             go('workouts');
             toast('Backup restored');
@@ -736,13 +766,14 @@ export function buildForms(env) {
   }
   function sessionExercise() {
     const sessionId = state().active.id;
-    if (!state().exercises.length) return exercise(null, null, sessionId);
+    if (!gymOf(state()).exercises.length)
+      return exercise(null, null, sessionId);
     const dlg = form(
       'Add exercise',
       selectField(
         'Exercise',
         'exerciseId',
-        options(state().exercises, null),
+        options(gymOf(state()).exercises, null),
         btn(
           'inline',
           icon('plus', 15) + 'New exercise',
@@ -753,7 +784,9 @@ export function buildForms(env) {
       'Add to workout',
       async (fd) => {
         await save((s) => {
-          const e = s.exercises.find((x) => x.id === fd.get('exerciseId'));
+          const e = gymOf(s).exercises.find(
+            (x) => x.id === fd.get('exerciseId'),
+          );
           appendSessionExercise(s, sessionId, e);
         });
       },
@@ -761,7 +794,7 @@ export function buildForms(env) {
     dlg.querySelector('[data-new]').onclick = () =>
       exercise(null, (e) => {
         dlg.querySelector('[name=exerciseId]').innerHTML = options(
-          state().exercises,
+          gymOf(state()).exercises,
           e.id,
         );
       });
