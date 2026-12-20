@@ -1,28 +1,35 @@
 import { btn, clockText, esc, icon } from './ui.js';
 
-// A real, silent one-frame-per-second video keeps counting in iOS Picture in
-// Picture even while the journal's JavaScript is suspended on the Home Screen.
-// The final five seconds of the clip read “Rest complete”.
-const completeFrames = 5;
+import {
+  alignTimer,
+  enterFloat,
+  isFloating,
+  stopFloat,
+  supportsFloat,
+} from './pip.js';
+
+// Some iOS Home Screen apps advertise PiP globally but reject it for every
+// video. Safari can play the same countdown in its own browsing context.
+const installedOnIOS =
+  navigator.standalone === true ||
+  (matchMedia('(display-mode: standalone)').matches &&
+    (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)));
 const video = document.createElement('video');
 video.className = 'rest-video';
 video.playsInline = true;
 video.muted = true;
 video.preload = 'auto';
 video.setAttribute('aria-hidden', 'true');
-const mode = 'picture-in-picture';
-const standard =
-  document.pictureInPictureEnabled &&
-  typeof video.requestPictureInPicture === 'function';
 const available =
-  standard || typeof video.webkitSetPresentationMode === 'function';
+  installedOnIOS ||
+  (document.pictureInPictureEnabled &&
+    typeof video.requestPictureInPicture === 'function') ||
+  typeof video.webkitSetPresentationMode === 'function';
 let loading = false;
 let preparedFor;
 let previous;
 let deadline = 0;
-const floating = () =>
-  document.pictureInPictureElement === video ||
-  video.webkitPresentationMode === mode;
 const secondsLeft = (active) =>
   Math.max(0, Math.ceil((active.restUntil - Date.now()) / 1000));
 function restingHere(active, item) {
@@ -54,7 +61,7 @@ export function restControls(active, item, entry) {
           icon('pip', 22),
           'icon-button rest-float',
           'aria-label="Float rest timer on Home Screen" title="Picture in Picture" aria-pressed="' +
-            floating() +
+            isFloating(video) +
             '"',
         )
       : '')
@@ -75,7 +82,7 @@ export function restEditor(active, item) {
 }
 
 async function prepareVideo() {
-  if (!available || loading || video.src) return;
+  if (!available || installedOnIOS || loading || video.src) return;
   loading = true;
   try {
     // Serve a local blob so Safari can seek immediately, including offline.
@@ -94,15 +101,50 @@ async function prepareVideo() {
 
 function stopVideo() {
   deadline = 0;
-  video.pause();
-  if (document.pictureInPictureElement === video) {
-    document.exitPictureInPicture().catch(() => {});
-  } else if (video.webkitPresentationMode === mode) {
-    video.webkitSetPresentationMode('inline');
-  }
+  stopFloat(video);
+}
+
+function safariTimer(endTime, sheet) {
+  const url = new URL('./timer.html', location.href);
+  url.hash = String(endTime);
+  const safariUrl = url.href.replace(/^https:/, 'x-safari-https:');
+  const dialog = sheet(
+    'Home Screen timer',
+    '<p>Open the countdown in Safari, then tap <strong>Float timer</strong>. If you change the rest time in Form, open the timer again.</p>' +
+      '<a class="primary full space-top" href="' +
+      esc(safariUrl) +
+      '" data-open-timer>Open in Safari</a>' +
+      '<button type="button" class="button full space-top" data-copy-timer>Copy timer link</button>' +
+      '<p class="space-top" data-timer-help role="status">If Safari stays closed, copy the link and paste it into Safari.</p>',
+  );
+  dialog.dataset.timerDeadline = String(endTime);
+  const help = dialog.querySelector('[data-timer-help]');
+  dialog.querySelector('[data-copy-timer]').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(url.href);
+      help.textContent = 'Copied. Paste the timer link into Safari.';
+    } catch {
+      const field = document.createElement('input');
+      field.readOnly = true;
+      field.value = url.href;
+      field.setAttribute('aria-label', 'Timer link');
+      field.className = 'full';
+      help.replaceChildren('Copy this link and paste it into Safari.', field);
+      field.select();
+    }
+  };
+  const onLeave = () => {
+    if (document.hidden) dialog.close();
+  };
+  document.addEventListener('visibilitychange', onLeave);
+  dialog.addEventListener(
+    'close',
+    () => document.removeEventListener('visibilitychange', onLeave),
+    { once: true },
+  );
 }
 function updateFloatingState() {
-  const open = floating();
+  const open = isFloating(video);
   document
     .querySelector('.rest-float')
     ?.setAttribute('aria-pressed', String(open));
@@ -117,21 +159,15 @@ video.addEventListener('webkitpresentationmodechanged', updateFloatingState);
 video.addEventListener('ended', stopVideo);
 
 function syncVideo() {
-  if (!deadline || video.readyState < 1 || video.seeking) return;
-  const position =
-    video.duration - completeFrames - (deadline - Date.now()) / 1000;
-  if (
-    position >= 0 &&
-    position < video.duration &&
-    Math.abs(video.currentTime - position) > 0.6
-  )
-    video.currentTime = position;
+  alignTimer(video, deadline || previous?.restUntil);
 }
+video.addEventListener('loadedmetadata', syncVideo);
 video.addEventListener('seeked', syncVideo);
 
-export async function toggleFloatingTimer(active, toast) {
-  if (floating()) return stopVideo();
+export async function toggleFloatingTimer(active, toast, sheet) {
+  if (isFloating(video)) return stopVideo();
   if (!active || !secondsLeft(active)) return;
+  if (installedOnIOS) return safariTimer(active.restUntil, sheet);
   if (video.error) {
     toast('This device could not play the timer. Rest continues in Form.');
     return;
@@ -141,27 +177,30 @@ export async function toggleFloatingTimer(active, toast) {
     toast('Loading the timer. Tap again in a moment.');
     return;
   }
-  if (secondsLeft(active) > video.duration - completeFrames) {
+  if (secondsLeft(active) > video.duration - 5) {
     toast('Picture in Picture is available below 75 minutes.');
     return;
   }
   try {
     deadline = active.restUntil;
     syncVideo();
-    // Both calls must start within the tap's user activation on iOS.
-    const play = video.play();
-    const open = standard
-      ? video.requestPictureInPicture()
-      : video.webkitSetPresentationMode(mode);
-    await Promise.all([play, open]);
+    if (!supportsFloat(video) || !video.videoWidth) throw Error();
+    await enterFloat(video);
     if (!deadline) stopVideo();
   } catch {
     stopVideo();
-    toast('Picture in Picture is unavailable. Rest continues in Form.');
+    if (active.restUntil > Date.now()) safariTimer(active.restUntil, sheet);
   }
 }
 
 export function tickRest(active, toast) {
+  const handoff = document.querySelector('dialog[open][data-timer-deadline]');
+  if (
+    handoff &&
+    (Number(handoff.dataset.timerDeadline) !== active?.restUntil ||
+      !secondsLeft(active))
+  )
+    handoff.close();
   if (active && preparedFor !== active.id) {
     preparedFor = active.id;
     prepareVideo();
@@ -190,6 +229,7 @@ export function tickRest(active, toast) {
     prepareVideo();
     previous = { id: active.id, restUntil: active.restUntil };
     if (deadline) deadline = active.restUntil;
+    syncVideo();
   }
   if (deadline) syncVideo();
   const time = clockText(remaining);

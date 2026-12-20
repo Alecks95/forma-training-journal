@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Rest timer · Form</title>
+    <link rel="icon" href="./assets/form-mark.svg" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: #17181a;
+        background: white;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        font:
+          16px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          sans-serif;
+      }
+      main {
+        width: min(390px, 90vw);
+        padding: 24px 0;
+        text-align: center;
+      }
+      h1 {
+        font-size: 1.65rem;
+        letter-spacing: -0.04em;
+        margin: 0 0 22px;
+      }
+      .player {
+        display: grid;
+        place-items: center;
+        aspect-ratio: 2;
+        overflow: hidden;
+        border-radius: 20px;
+        box-shadow: 0 0 0 1px #e7e8eb;
+      }
+      video,
+      output {
+        grid-area: 1 / 1;
+      }
+      video {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      output {
+        background: white;
+        width: 100%;
+        height: 100%;
+        align-content: center;
+        z-index: 1;
+        font-size: 3.5rem;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        pointer-events: none;
+      }
+      button {
+        width: 100%;
+        margin: 22px 0 0;
+        border: 0;
+        border-radius: 16px;
+        background: #ffda44;
+        color: inherit;
+        padding: 16px;
+        cursor: pointer;
+        font: inherit;
+        font-weight: 650;
+        -webkit-tap-highlight-color: transparent;
+      }
+      button:disabled {
+        background: #f3f4f6;
+        color: #65686f;
+      }
+      p {
+        font-size: 0.94rem;
+        color: #565960;
+        margin: 16px auto 0;
+        max-width: 34ch;
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Rest timer</h1>
+      <div class="player">
+        <video
+          playsinline
+          muted
+          preload="auto"
+          aria-label="Rest countdown"
+        ></video>
+        <output role="timer"></output>
+      </div>
+      <button disabled>Preparing timer…</button>
+      <p role="status"></p>
+    </main>
+    <script type="module" src="./timer.js"></script>
+  </body>
+</html>

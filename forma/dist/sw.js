@@ -1,6 +1,6 @@
 const scope = new URL(self.registration.scope);
 const prefix = 'forma-assets-' + scope.pathname + '-';
-const cacheName = prefix + 'v24';
+const cacheName = prefix + 'v25';
 const assets = [
   './',
   './index.html',
@@ -9,6 +9,9 @@ const assets = [
   './views.js',
   './gyms.js',
   './rest.js',
+  './pip.js',
+  './timer.html',
+  './timer.js',
   './assets/rest.mp4',
   './forms.js',
   './model.js',
@@ -57,6 +60,10 @@ self.addEventListener('fetch', (e) => {
   const isStartupImage =
     url.href.startsWith(startupDirectory) && url.pathname.endsWith('.png');
   if (!urls.has(url.href) && !isStartupImage) return;
+  // Safari probes the video with byte-range requests. The offline cache
+  // holds a full response, which isn't valid for a partial media request.
+  if (e.request.headers.has('range') && url.pathname.endsWith('/rest.mp4'))
+    return;
   e.respondWith(
     (async () => {
       const cache = await caches.open(cacheName);

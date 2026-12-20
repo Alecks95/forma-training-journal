@@ -476,7 +476,7 @@ async function actions(action, b) {
     case 'set-check':
       return completeSet(b);
     case 'rest-float':
-      return toggleFloatingTimer(state.active, toast);
+      return toggleFloatingTimer(state.active, toast, sheet);
     case 'rest-edit':
       editRest(b.dataset.workout, b.dataset.entry);
       return;
