@@ -2,7 +2,6 @@ const paths = {
   pin: '<path d="M20 10c0 5-6 10-8 12-2-2-8-7-8-12a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/>',
   routine:
     '<rect x="4" y="4.5" width="16" height="17" rx="3"/><rect x="9" y="2.5" width="6" height="4" rx="1.5" fill="white"/><path d="M8 11h8m-8 4h5"/>',
-  pip: '<rect x="2" y="4" width="20" height="16" rx="3"/><rect x="11.5" y="11.5" width="7" height="5" rx=".8" fill="currentColor"/><path d="m5.5 7.5 3.2 3.2m0-3v3h-3"/>',
   overview:
     '<rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/>',
   workouts:

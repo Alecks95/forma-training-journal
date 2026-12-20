@@ -12,7 +12,8 @@ import {
 import { icon, btn, esc, smallBtn, field, clockText } from './ui.js';
 import { renderView, tabs } from './views.js';
 import { buildForms } from './forms.js';
-import { tickRest, toggleFloatingTimer, restEditor } from './rest.js';
+import { tickRest, restEditor } from './rest.js';
+import { startFloatingRest, syncFloatingRest } from './pip.js';
 import { buildGyms } from './gyms.js';
 let state,
   toastTimer,
@@ -236,14 +237,25 @@ async function completeSet(b) {
     inputs.map((x) => [x.dataset.set, Number(x.value)]),
   );
   values.kg = kgWeight(values.kg, u);
-  await save((s) => {
-    const item = activeItem(s, workout, entry);
-    const a = s.active;
-    Object.assign(findSet(item, setId), values, { done });
-    if (!done && a.restSetId !== setId) return;
-    a.restUntil = done && item.rest ? Date.now() + item.rest * 1000 : 0;
-    a.restSetId = a.restUntil ? setId : null;
-  });
+  const checkedAt = Date.now();
+  // The set tap grants user activation. Request the overlay before IndexedDB
+  // finishes, then use the saved end time for both countdowns.
+  if (done) {
+    const { rest } = activeItem(state, workout, entry);
+    if (rest) startFloatingRest(checkedAt + rest * 1000);
+  }
+  try {
+    await save((s) => {
+      const item = activeItem(s, workout, entry);
+      const a = s.active;
+      Object.assign(findSet(item, setId), values, { done });
+      if (!done && a.restSetId !== setId) return;
+      a.restUntil = done && item.rest ? checkedAt + item.rest * 1000 : 0;
+      a.restSetId = a.restUntil ? setId : null;
+    });
+  } finally {
+    syncFloatingRest(state.active?.restUntil);
+  }
 }
 function finish() {
   const a = state.active,
@@ -475,8 +487,6 @@ async function actions(action, b) {
       return;
     case 'set-check':
       return completeSet(b);
-    case 'rest-float':
-      return toggleFloatingTimer(state.active, toast, sheet);
     case 'rest-edit':
       editRest(b.dataset.workout, b.dataset.entry);
       return;

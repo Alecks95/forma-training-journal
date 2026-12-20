@@ -463,6 +463,20 @@ main {
 .launch span {
   overflow-wrap: anywhere;
 }
+.launch .resume-rest {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+  margin-left: auto;
+  padding-left: 12px;
+  border-left: 1px solid #201d0d30;
+}
+.launch:has(.resume-rest) span {
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .routine + .routine,
 .row + .row,
 .day-detail .list {
@@ -1083,26 +1097,13 @@ input[type='number']::-webkit-inner-spin-button {
   background: var(--accent-fill);
   color: var(--text);
 }
-.rest-float {
-  color: var(--text);
-  min-width: 39px;
-}
-.rest-float svg {
-  width: 22px;
-  height: 22px;
-}
-.rest-float[aria-pressed='true'] {
-  color: var(--accent);
-  background: var(--tint);
-}
 .live-rest {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 4px;
 }
-.live-rest[hidden],
-.rest-float[hidden] {
+.live-rest[hidden] {
   display: none;
 }
 .live-rest strong {
@@ -1120,12 +1121,6 @@ input[type='number']::-webkit-inner-spin-button {
   pointer-events: none;
 }
 @media (max-width: 380px) {
-  .run-card .card-top:has(.rest-float:not([hidden])) {
-    gap: 4px;
-  }
-  .rest-float {
-    min-width: 35px;
-  }
   .run-card .rest-control {
     padding-inline: 8px;
   }

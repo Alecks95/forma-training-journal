@@ -23,7 +23,7 @@ import {
   sect,
   plot,
 } from './ui.js';
-import { restControls } from './rest.js';
+import { restControls, resumeRest } from './rest.js';
 const tabs = ['workouts', 'history', 'exercises', 'nutrition', 'weight'];
 export { tabs };
 const day = () => localDay();
@@ -290,7 +290,11 @@ function workoutScreen(s, c) {
   const launch = s.active
     ? btn(
         'resume',
-        icon('play', 17) + '<span>Resume ' + esc(s.active.name) + '</span>',
+        icon('play', 17) +
+          '<span>Resume ' +
+          esc(s.active.name) +
+          '</span>' +
+          resumeRest(s.active),
         'primary launch',
       )
     : btn(
